@@ -4,9 +4,10 @@ Usage:
     python scripts/download_data.py --dataset both --dry-run
     python scripts/download_data.py --dataset pretraining --max-workers 8
 
-Authentication: huggingface_hub uses the HF_TOKEN environment variable or
-the token saved by `huggingface-cli login`, if present. No token is
-stored in this script.
+Authentication (optional; the datasets are public): huggingface_hub uses
+HF_TOKEN from the environment, then from a project-root .env file
+(HF_TOKEN=hf_...), then the token saved by `hf auth login`. No token is
+stored in this script, and .env is ignored by git.
 """
 
 import argparse
@@ -19,12 +20,40 @@ from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 
-from huggingface_hub import HfApi, hf_hub_download
-from huggingface_hub.utils import disable_progress_bars
-from tqdm import tqdm
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def load_env_file(path):
+    # Minimal .env reader (no extra dependency): KEY=VALUE lines, optional
+    # "export " prefix and quotes, "#" comments. Variables already set in
+    # the environment take precedence. Values are never printed.
+    if not os.path.isfile(path):
+        return []
+    loaded = []
+    with open(path) as file:
+        for line in file:
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, value = line.removeprefix("export ").split("=", 1)
+            key, value = key.strip(), value.strip().strip("'\"")
+            if key.upper() == "HF_TOKEN":
+                key = "HF_TOKEN"  # accept hf_token too; huggingface_hub reads HF_TOKEN
+            if key and value and key not in os.environ:
+                os.environ[key] = value
+                loaded.append(key)
+    return loaded
+
+
+# Load .env before importing huggingface_hub so it sees HF_TOKEN.
+ENV_KEYS_LOADED = load_env_file(os.path.join(PROJECT_ROOT, ".env"))
+
+from huggingface_hub import HfApi, hf_hub_download  # noqa: E402
+from huggingface_hub.utils import disable_progress_bars  # noqa: E402
+from tqdm import tqdm  # noqa: E402
 
 # Make `src` importable when the script is run from the project root.
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, PROJECT_ROOT)
 from src.dataset import CHUNK_FILE_PATTERN, NEGATIVE_SUFFIXES, QA_SUFFIXES  # noqa: E402
 
 DATASETS = {
@@ -253,6 +282,11 @@ def parse_args():
 def main():
     args = parse_args()
     names = ["pretraining", "midtraining"] if args.dataset == "both" else [args.dataset]
+    # Report only whether a token is used, never its value.
+    if "HF_TOKEN" in ENV_KEYS_LOADED:
+        print("Using HF_TOKEN from .env")
+    elif os.environ.get("HF_TOKEN"):
+        print("Using HF_TOKEN from the environment")
 
     # 1. Plan: pinned revision, expected files, and what is still missing.
     plans = []
