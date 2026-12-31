@@ -13,7 +13,6 @@ class ProjectionHead(nn.Module):
         -> Linear(1536 -> 1536) -> LayerNorm -> GELU
         -> Linear(1536 -> 512) -> L2 normalize
     """
-
     def __init__(
         self,
         input_dim: int = 4096,
@@ -90,10 +89,7 @@ class CLM(nn.Module):
 
     def similarity_scale(self) -> torch.Tensor:
         """Return the positive similarity scale, capped at max_similarity_scale."""
-        # Clamp in log space before exp() so exp() never sees a large input.
-        # Equivalent to exp(logit_scale).clamp(max=max_similarity_scale).
-        max_logit_scale = math.log(self.max_similarity_scale)
-        return self.logit_scale.clamp(max=max_logit_scale).exp()
+        return self.logit_scale.exp().clamp(max=self.max_similarity_scale)
 
     def encode_states(self, state_embeddings: torch.Tensor) -> torch.Tensor:
         """Project state (question) embeddings: [B, 4096] -> [B, 512]."""
@@ -122,4 +118,4 @@ class CLM(nn.Module):
         projected_states = self.encode_states(state_embeddings)  # [B, 512]
         projected_actions = self.encode_actions(action_embeddings)  # [B, 512]
         # Cosine similarities of unit vectors, scaled by the learned scale.
-        return self.similarity_scale() * (projected_states @ projected_actions.t())  # [B, B]
+        return self.similarity_scale() * projected_states @ projected_actions.t()  # [B, B]
