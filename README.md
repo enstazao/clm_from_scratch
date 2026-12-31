@@ -28,11 +28,9 @@ Held-out split: `shard_00` chunk 27 is used for validation and chunks 28–29 fo
 ## Usage
 
 ```bash
-uv venv .venv --python 3.11 && source .venv/bin/activate
-uv pip install -r requirements.txt
-pytest tests/
+bash scripts/setup_env.sh && source .venv/bin/activate
 
-python scripts/download_data.py --dataset both --dry-run
+python scripts/download_data.py --dataset both --dry-run   # ~1.2 TB
 python scripts/download_data.py --dataset both
 python scripts/train.py --config configs/pretrain.yaml
 python scripts/train.py --config configs/midtrain.yaml
