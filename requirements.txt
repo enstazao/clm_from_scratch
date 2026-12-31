@@ -1,0 +1,20 @@
+# Deep learning (projection heads, InfoNCE training; CUDA/MPS/CPU)
+torch>=2.4,<3
+
+# Numerical arrays
+numpy>=1.26,<3
+
+# Reading released embedding shards (Parquet/Arrow)
+pyarrow>=16
+
+# Downloading released embeddings and publishing checkpoints
+huggingface-hub>=0.25,<2
+
+# Configuration files for hyperparameters
+PyYAML>=6,<7
+
+# Progress bars
+tqdm>=4.66,<5
+
+# Testing
+pytest>=8,<10
