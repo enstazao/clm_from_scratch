@@ -16,12 +16,14 @@ Qwen3-8B encoder and contrastive learning.
 - Reuse existing code instead of duplicating it.
 
 ## Development Environment
-- Develop the complete project locally on Mac M3.
-- Use CPU or MPS and small datasets for local testing.
+
+- Write the complete implementation locally on Mac M3.
+- Do not execute code or tests at the current stage.
+- Do not download models or large datasets.
 - Prepare requirements.txt and environment setup scripts.
 - Support CUDA, MPS, and CPU where appropriate.
+- Execute tests only after explicit approval.
 - Use cloud GPUs only after the implementation is ready.
-- Do not start expensive operations without approval.
 
 ## Research Principles
 - Keep the Qwen3-8B encoder frozen.
@@ -31,13 +33,15 @@ Qwen3-8B encoder and contrastive learning.
 - Ensure all experiments are reproducible.
 
 ## Development Workflow
+
 1. Read the specification.
 2. Propose an implementation plan.
 3. Wait for approval.
 4. Implement the code.
-5. Write and execute tests.
-6. Review the changes.
+5. Write tests without executing them.
+6. Review code and specification compliance.
 7. Suggest a Git commit message.
+8. Execute tests only after explicit approval.
 
 ## Git Rules
 - Use small, meaningful commits.
