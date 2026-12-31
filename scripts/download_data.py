@@ -41,6 +41,15 @@ DATASETS = {
 # the empty "_chunk_NNNN.done" markers.
 DOWNLOAD_SUFFIXES = (".npy", ".parquet", ".json", ".md")
 MANIFEST_NAME = "manifest.json"
+
+# Default revisions. Pre-training uses the Q&A revision pinned by the
+# independent reproduction (VizuaraAI/system-one-from-scratch,
+# pipeline/train_heads.py) so results are comparable. That reproduction
+# did not pin the hard-negative store, so it resolves the latest commit.
+DEFAULT_REVISIONS = {
+    "pretraining": "05ca7d05c043350326c5e86c589b9542962747b4",
+    "midtraining": None,
+}
 SPACE_MARGIN_BYTES = 5 * 1024**3  # keep 5 GiB free after downloading
 
 
@@ -72,18 +81,21 @@ def write_manifest(manifest, local_dir):
     os.replace(temporary_path, manifest_path(local_dir))
 
 
-def load_or_create_manifest(dataset_name, local_dir):
+def load_or_create_manifest(dataset_name, local_dir, revision):
     # Reuse the pinned revision and file list if a manifest exists;
-    # otherwise resolve the current revision hash and list its files.
+    # otherwise resolve the revision to a commit hash and list its files.
     repo_id = DATASETS[dataset_name]["repo_id"]
     if os.path.exists(manifest_path(local_dir)):
         with open(manifest_path(local_dir)) as file:
             manifest = json.load(file)
         if manifest["repo_id"] != repo_id:
             raise SystemExit(f"{manifest_path(local_dir)} belongs to {manifest['repo_id']}, not {repo_id}")
+        if revision and manifest["revision"] != revision:
+            raise SystemExit(f"{manifest_path(local_dir)} is pinned to {manifest['revision']}, "
+                             f"not the requested {revision}; use another --output-dir")
         return manifest, True
 
-    info = HfApi().dataset_info(repo_id, files_metadata=True)  # metadata only
+    info = HfApi().dataset_info(repo_id, revision=revision, files_metadata=True)  # metadata only
     files = [
         {"path": sibling.rfilename, "size": sibling.size, "complete": False}
         for sibling in info.siblings
@@ -228,6 +240,10 @@ def parse_args():
     parser.add_argument("--max-workers", type=int, default=8, help="parallel download workers")
     parser.add_argument("--dry-run", action="store_true",
                         help="resolve revisions and check storage without downloading or writing files")
+    parser.add_argument("--pretraining-revision", default=DEFAULT_REVISIONS["pretraining"],
+                        help="commit hash or branch of the Q&A store (default: the reproduction's pin)")
+    parser.add_argument("--midtraining-revision", default=DEFAULT_REVISIONS["midtraining"],
+                        help="commit hash or branch of the hard-negative store (default: latest)")
     args = parser.parse_args()
     if args.max_workers <= 0:
         parser.error("--max-workers must be positive")
@@ -242,7 +258,8 @@ def main():
     plans = []
     for name in names:
         local_dir = os.path.join(args.output_dir, name)
-        manifest, reused = load_or_create_manifest(name, local_dir)
+        revision = args.pretraining_revision if name == "pretraining" else args.midtraining_revision
+        manifest, reused = load_or_create_manifest(name, local_dir, revision)
         check_file_sizes(manifest, manifest_path(local_dir) if reused else manifest["repo_id"])
         problems, num_chunks = check_chunk_structure(manifest)
         pending = [entry for entry in manifest["files"] if not is_complete(local_dir, entry)]
