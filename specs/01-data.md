@@ -76,6 +76,9 @@
   download size before downloading.
 - Keep a single local copy of each dataset; read
   from the cache instead of duplicating files.
+- Record a manifest of the expected files for the
+  pinned revision. Check the local chunks against it,
+  so a chunk that is missing entirely is reported.
 
 ## 6. Acceptance Criteria
 
