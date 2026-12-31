@@ -16,11 +16,15 @@ and `specs/04-midtraining.md`.
   `specs/01-data.md`.
 - Candidates per question:
   - One correct answer.
-  - Up to 10 valid hard-negative answers, taken from
+  - Exactly 10 valid hard-negative answers, taken from
     the mid-training dataset rows of the held-out
     `doc_id`s.
-- Exclude questions with no valid negatives.
-- Mask padded candidates so they can never be selected.
+- Keep only questions with all 10 valid negatives, so
+  every question has 11 candidates, matching the
+  original protocol ("one gold answer, 10 hard
+  negatives each"). Questions with fewer are excluded.
+- Padded candidates are still masked as a safeguard,
+  so they can never be selected.
 - Shuffle each question's candidates with a fixed,
   recorded seed. Retain the correct-answer index.
 - Save the resulting candidate sets so every model
@@ -55,24 +59,22 @@ but it is applied for consistency with training.
 
 `K` is at most 10. Masked scores are set to `-inf`.
 
-## 5. Baselines
+## 5. Compared Models
 
-| Baseline              | Scoring |
-|-----------------------|---------|
-| Random                | Uniform over valid candidates. Expected accuracy is the mean of `1 / num_valid_candidates`. |
-| Raw Qwen cosine       | Cosine similarity of the raw 4096-d embeddings, with no heads. |
+| Model                 | Checkpoint |
+|-----------------------|------------|
 | Our pre-trained CLM   | Best pre-training checkpoint. |
 | Our mid-trained CLM   | Best mid-training checkpoint. |
-| Official CLM heads    | Released checkpoints, where available and compatible (`specs/02-model.md`). Downloading them requires approval. |
+
+Both are compared with the reference results in Section 7.
 
 ## 6. Metrics
 
 - Top-1 accuracy.
 - Number of evaluated questions.
 - Number of correct predictions.
-- Improvement in percentage points:
-  - Mid-training over pre-training.
-  - Each model over the baselines.
+- Improvement of mid-training over pre-training,
+  in percentage points.
 - Evaluation duration.
 - Head-scoring latency (per batch and per question).
   This covers only projection and scoring; Qwen
@@ -112,4 +114,4 @@ splits, candidate construction, and candidate counts.
 - All models are scored on identical test samples.
 - Repeated runs give identical results.
 - The report clearly compares pre-training,
-  mid-training, baselines, and reference results.
+  mid-training, and reference results.

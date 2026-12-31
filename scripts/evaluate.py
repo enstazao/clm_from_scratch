@@ -146,7 +146,6 @@ def main():
 
     print(f"Test top-1 accuracy: {metrics['accuracy']:.4f} "
           f"({metrics['num_correct']:,}/{metrics['num_questions']:,})")
-    print(f"Expected random accuracy: {metrics['expected_random_accuracy']:.4f}")
     print(f"Evaluation duration: {metrics['evaluation_seconds']:.1f} s | "
           f"scoring latency: {metrics['scoring_ms_per_batch']:.2f} ms/batch, "
           f"{metrics['scoring_ms_per_question']:.4f} ms/question (heads only, no Qwen)")

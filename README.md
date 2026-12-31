@@ -23,7 +23,7 @@ flowchart LR
     M --> E
 ```
 
-Held-out split: `shard_00` chunk 27 is used for validation and chunks 28–29 for test. Their documents are excluded from all training data.
+Held-out split: `shard_00` chunk 27 is used for validation and chunks 28–29 for test. Their documents are excluded from all training data. Each evaluation question has 11 candidates: the correct answer and 10 hard negatives, as in the original evaluation. Questions with fewer negatives are left out.
 
 ## Usage
 
@@ -54,8 +54,6 @@ python scripts/evaluate.py --config configs/midtrain.yaml \
 
 | Model | Test top-1 accuracy | Reference |
 |-------|---------------------|-----------|
-| Random | TODO | — |
-| Raw Qwen cosine | TODO | — |
 | Pre-trained CLM | TODO | 52.1% |
 | Mid-trained CLM | TODO | 69.2% |
 

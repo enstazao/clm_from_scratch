@@ -4,7 +4,6 @@ import time
 
 import numpy as np
 import torch
-import torch.nn.functional as F
 
 from src.dataset import NUM_NEGATIVE_SLOTS
 from src.model import CLM
@@ -68,7 +67,7 @@ def _evaluate(score_fn, dataset, batch_size, seed, device, method):
         (dataset.num_samples, NUM_CANDIDATE_SLOTS), dtype=np.float32)
 
     num_correct, num_questions, num_batches = 0, 0, 0
-    random_accuracy_sum, scoring_seconds = 0.0, 0.0
+    scoring_seconds = 0.0
     with torch.no_grad():
         for batch in dataset.iter_batches(batch_size, shuffle=False):
             batch = {key: tensor.to(device, non_blocking=True) for key, tensor in batch.items()}
@@ -90,9 +89,6 @@ def _evaluate(score_fn, dataset, batch_size, seed, device, method):
                 raise FloatingPointError(f"Non-finite score for a valid candidate in batch {num_batches}")
 
             num_correct += (predictions == correct_index).sum().item()
-            # Random baseline: picks one valid candidate uniformly, so its
-            # expected accuracy for a question is 1 / number of valid candidates.
-            random_accuracy_sum += (1.0 / valid.sum(dim=1).float()).sum().item()
             num_questions += current_size
             num_batches += 1
 
@@ -105,7 +101,6 @@ def _evaluate(score_fn, dataset, batch_size, seed, device, method):
         "accuracy": num_correct / num_questions,
         "num_correct": num_correct,
         "num_questions": num_questions,
-        "expected_random_accuracy": random_accuracy_sum / num_questions,
         "num_candidate_slots": NUM_CANDIDATE_SLOTS,
         "candidate_seed": seed,
         "batch_size": batch_size,
@@ -135,18 +130,6 @@ def evaluate_clm(model, dataset, batch_size=512, seed=42):
         return _evaluate(clm_scores, dataset, batch_size, seed, device, "clm")
     finally:
         model.train(was_training)  # restore the previous mode
-
-
-def evaluate_raw_cosine(dataset, batch_size=512, seed=42, device=None):
-    # Baseline without heads: cosine similarity of raw 4096-d Qwen embeddings.
-    device = device or select_device()
-
-    def raw_cosine_scores(questions, candidates):
-        questions = F.normalize(questions.float(), dim=-1)  # [B, 4096]
-        candidates = F.normalize(candidates.float(), dim=-1)  # [B, K+1, 4096]
-        return torch.einsum("bd,bkd->bk", questions, candidates)  # [B, K+1]
-
-    return _evaluate(raw_cosine_scores, dataset, batch_size, seed, device, "raw_qwen_cosine")
 
 
 def load_clm_checkpoint(checkpoint_path, device=None):
