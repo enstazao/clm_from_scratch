@@ -1,0 +1,48 @@
+# Pre-training configuration (specs/03-pretraining.md).
+# Keys match src/model.py (CLM), src/dataset.py (build_split),
+# src/trainer.py (TrainingConfig) and src/evaluation.py.
+
+# Arguments of CLM(...) in src/model.py. Reference architecture:
+# Linear(4096->1536) -> GELU -> Linear(1536->1536) -> LayerNorm -> GELU
+# -> Linear(1536->512) -> L2 normalize.
+model:
+  input_dim: 4096              # frozen Qwen3-8B embedding size
+  hidden_dim: 1536             # hidden width of each projection head
+  output_dim: 512              # shared embedding size
+  num_hidden_layers: 1         # hidden-to-hidden blocks (Linear -> LayerNorm -> GELU)
+  initial_temperature: 0.07    # logit_scale starts at log(1 / 0.07)
+  max_similarity_scale: 100.0  # cap on exp(logit_scale)
+
+# Arguments of build_split(...) in src/dataset.py.
+data:
+  qa_root: data/pretraining          # released Q&A embeddings
+  negatives_root: data/midtraining   # hard negatives, needed for validation/test candidates
+  # Held-out chunks as [shard, chunk index]; identical in both stages.
+  # Their documents are excluded from all training data.
+  validation_chunks:
+    - [shard_00, 27]
+  test_chunks:
+    - [shard_00, 28]
+    - [shard_00, 29]
+
+# Fields of TrainingConfig in src/trainer.py. The optimizer is AdamW.
+training:
+  stage: pretraining
+  output_dir: runs/pretraining  # checkpoints/ and metrics.jsonl go here
+  max_steps: 30000              # reference training steps
+  batch_size: 16384             # pairs per step; reduce if GPU memory is short
+  learning_rate: 0.00653        # constant schedule
+  weight_decay: 0.0
+  adam_betas: [0.9, 0.999]
+  adam_eps: 1.0e-8
+  grad_clip_norm: 1.0           # global gradient-norm clipping
+  precision: auto               # auto, fp32, bf16 or fp16 (auto: native BF16, else FP16, else FP32)
+  seed: 42                      # model init and data shuffling
+  log_every: 10                 # steps between metrics.jsonl entries
+  validate_every: 1000          # steps between validation runs (0 disables)
+  checkpoint_every: 1000        # steps between latest.pt saves (0 disables)
+
+# Arguments of evaluate_clm / make_validation_fn in src/evaluation.py.
+evaluation:
+  batch_size: 512  # questions per scoring batch
+  seed: 42         # candidate shuffling seed; keep identical across stages
