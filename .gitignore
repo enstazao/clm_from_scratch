@@ -1,0 +1,68 @@
+# Datasets and embeddings
+data/
+datasets/
+embeddings/
+*.parquet
+*.arrow
+*.npy
+*.npz
+*.h5
+*.hdf5
+
+# Model checkpoints and weights
+checkpoints/
+*.pt
+*.pth
+*.ckpt
+*.bin
+*.safetensors
+
+# Training runs and logs
+runs/
+outputs/
+logs/
+wandb/
+lightning_logs/
+*.log
+
+# Hugging Face cache
+.cache/
+hf_cache/
+
+# Python caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+*.egg-info/
+build/
+dist/
+
+# Virtual environments
+.venv/
+venv/
+env/
+.conda/
+
+# Credentials and secrets
+.env
+.env.*
+*.pem
+*.key
+credentials.json
+secrets.*
+.huggingface/
+.netrc
+
+# macOS system files
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+
+# Editor settings
+.vscode/
+.idea/
+.claude/settings.local.json
