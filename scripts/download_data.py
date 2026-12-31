@@ -249,12 +249,33 @@ def download_pending(manifest, local_dir, pending, max_workers):
     return failures
 
 
-def free_space(path):
-    # Free bytes on the filesystem that will hold `path`.
+def existing_ancestor(path):
+    # Closest existing path; symlinks are followed by the callers' stat calls.
     existing = os.path.abspath(path)
     while not os.path.exists(existing):
         existing = os.path.dirname(existing)
-    return shutil.disk_usage(existing).free
+    return existing
+
+
+def check_free_space(plans):
+    # Datasets may live on different filesystems (e.g. a symlinked
+    # data/pretraining on a larger volume), so sum the required bytes per
+    # filesystem and compare each sum with that filesystem's free space.
+    required_by_device = defaultdict(int)
+    path_by_device = {}
+    for _, local_dir, _, _, pending_bytes, _ in plans:
+        path = existing_ancestor(local_dir)
+        device = os.stat(path).st_dev
+        required_by_device[device] += pending_bytes
+        path_by_device[device] = path
+
+    enough = True
+    for device, required_bytes in required_by_device.items():
+        available_bytes = shutil.disk_usage(path_by_device[device]).free
+        print(f"Required on {path_by_device[device]}: {format_bytes(required_bytes)} "
+              f"(+{format_bytes(SPACE_MARGIN_BYTES)} margin); available: {format_bytes(available_bytes)}")
+        enough &= required_bytes + SPACE_MARGIN_BYTES <= available_bytes
+    return enough
 
 
 # ---------------------------------------------------------------------------
@@ -311,12 +332,8 @@ def main():
     if any(plan[5] for plan in plans):
         raise SystemExit("Repository structure check failed; nothing downloaded.")
 
-    # 2. Storage: all datasets go under one output folder, so check the total.
-    required_bytes = sum(plan[4] for plan in plans)
-    available_bytes = free_space(args.output_dir)
-    print(f"Required: {format_bytes(required_bytes)} (+{format_bytes(SPACE_MARGIN_BYTES)} margin); "
-          f"available: {format_bytes(available_bytes)}")
-    if required_bytes + SPACE_MARGIN_BYTES > available_bytes:
+    # 2. Storage, checked on each filesystem that will hold a dataset.
+    if not check_free_space(plans):
         raise SystemExit("Insufficient disk space; free space or choose another --output-dir")
 
     if args.dry_run:
