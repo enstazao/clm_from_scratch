@@ -2,6 +2,8 @@
 
 A reproduction of the CLM-8B contrastive decision model. The Qwen3-8B encoder is kept frozen, and only two small projection heads are trained, on publicly released precomputed embeddings.
 
+**Trained model:** [enstazao/clm-8b-reproduction](https://huggingface.co/enstazao/clm-8b-reproduction). The mid-trained model is in [`midtraining/`](https://huggingface.co/enstazao/clm-8b-reproduction/tree/main/midtraining) and the pre-trained model in [`pretraining/`](https://huggingface.co/enstazao/clm-8b-reproduction/tree/main/pretraining).
+
 ## Model
 
 ```mermaid
@@ -50,14 +52,23 @@ python scripts/evaluate.py --config configs/midtrain.yaml \
 
 ## Results
 
-| Model | Test top-1 accuracy | Reference |
-|-------|---------------------|-----------|
-| Pre-trained CLM | TODO | 52.1% |
-| Mid-trained CLM | TODO | 69.2% |
+Results on the held-out test set: 189,050 questions, each with 11 candidates (1 correct answer, 10 hard negatives).
 
-Training time and cost: TODO
+| Model | Test top-1 accuracy | Original CLM | Independent reproduction |
+|-------|---------------------|--------------|--------------------------|
+| Pre-trained CLM | **51.9%** | 52.1% | 50.7% |
+| [Mid-trained CLM](https://huggingface.co/enstazao/clm-8b-reproduction/tree/main/midtraining) | **68.0%** | 69.2% | 68.5% |
 
-Limitations: TODO
+| | Pre-training | Mid-training |
+|---|---|---|
+| Steps | 30,000 (best checkpoint at step 21,000) | 1,344 |
+| Final training loss | 1.48 | 1.64 |
+| Training time (1× RTX A6000) | 3.1 h | 0.6 h |
+
+Limitations:
+- The public hard-negative release has 26.7M of the original 30M negatives. This is the most likely cause of the 1.2-point gap after mid-training.
+- The held-out questions are our own split, not the original paper's set of about 100K questions.
+- Single run, seed 42.
 
 ## References
 
