@@ -54,10 +54,11 @@ Each step:
    embeddings and their `doc_id`s.
 2. Forward through the state and action heads.
 3. Compute the similarity matrix and the masked
-   bidirectional loss.
+   bidirectional loss. The scale is
+   `exp(logit_scale)`, capped at 100 when computed
+   (`specs/02-model.md`).
 4. Backpropagate, clip gradients, and update the
-   heads and the similarity scale.
-5. Clamp the similarity scale to at most 100.
+   heads and `logit_scale`.
 
 Requirements:
 - Mixed precision:

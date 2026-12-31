@@ -13,16 +13,21 @@ embedding to the shared 512-dimensional space.
 | Output  | 512         |
 
 - Activation: GELU.
-- LayerNorm in each hidden layer.
+- One LayerNorm, after the second Linear layer.
+- No dropout or residual connections; all Linear
+  layers have biases.
 - Final output is L2-normalized.
-- Proposed ordering (to be verified against the
-  reference implementation):
+- Layer ordering (verified against the official
+  `src/clm/heads.py` with `depth=3, layernorm=True,
+  residual=False`):
 
   ```
-  Linear(4096→1536) → LayerNorm → GELU
+  Linear(4096→1536) → GELU
   → Linear(1536→1536) → LayerNorm → GELU
   → Linear(1536→512) → L2 normalize
   ```
+- Default PyTorch initialization (no custom init in
+  the reference).
 
 ## 2. CLM Model
 
@@ -42,11 +47,13 @@ embedding to the shared 512-dimensional space.
 - Similarity is the dot product of L2-normalized
   embeddings (cosine similarity), multiplied by a
   learned scale.
-- Parameterization (CLIP-style):
-  - Learnable scalar `log_scale`, initialized to
+- Parameterization (CLIP-style, as in the reference):
+  - Learnable scalar `logit_scale`, initialized to
     `log(1 / 0.07)` (temperature 0.07, scale ≈ 14.29).
-  - `scale = exp(log_scale)`, which is always positive.
-  - `scale` is clamped to at most 100.
+  - `scale = exp(logit_scale)`, which is always positive.
+  - `scale` is clamped to at most 100 when computed
+    in the forward pass; the parameter itself is
+    not clamped.
 - `similarity = scale * (state_projection · action_projection)`.
 
 ## 4. Tensor Shapes
@@ -73,13 +80,20 @@ embedding to the shared 512-dimensional space.
 Each checkpoint contains:
 - State head weights.
 - Action head weights.
-- Learned similarity scale (`log_scale`).
+- Learned similarity scale (`logit_scale`).
 - Model configuration (dimensions, activation,
   normalization, layer ordering).
 
-Parameter names and file format must be verified
-against the official CLM checkpoint so that official
-heads can be loaded and compared.
+Head parameter names match the official CLM code,
+so official heads load without remapping:
+- Head state dict keys: `inp.*`, `hidden.0.*`,
+  `norms.0.*`, `out.*`.
+- Official checkpoint top-level keys: `state_head`,
+  `action_head`, `logit_scale`, `cfg`.
+
+These keys come from the reference source code; the
+contents of the released `.pt` files are still to
+be verified once downloading is approved.
 
 ## 6. Acceptance Criteria
 
@@ -89,10 +103,10 @@ heads can be loaded and compared.
 - Similarity scores and gradients are finite.
 - Similarity scale stays within (0, 100].
 - About 18.9 million trainable parameters:
-  - Per head ≈ 9.45M:
+  - Per head: 9,443,840.
     - 4096×1536 + 1536×1536 + 1536×512 weights.
-    - Plus biases and LayerNorm.
-  - Two heads plus the scale ≈ 18.89M.
+    - Plus biases and one LayerNorm.
+  - Two heads plus the scale: 18,887,681.
 - Checkpoints save and reload with identical outputs.
 
 ## 7. References

@@ -75,7 +75,8 @@ which is the initial implementation.
 
 1. Load the state head, action head, and learned
    similarity scale from the best pre-trained checkpoint.
-   The scale keeps training and stays clamped to at most 100.
+   `logit_scale` keeps training; the computed scale
+   is capped at 100 (`specs/02-model.md`).
 2. Initialize a new AdamW optimizer. Pre-training
    optimizer state is not reused.
 3. For each batch:
