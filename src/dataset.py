@@ -163,13 +163,17 @@ class EmbeddingDataset:
     # With negatives_root set, batches also carry hard negatives.
 
     def __init__(self, qa_root, chunks, excluded_doc_ids=None,
-                 negatives_root=None, require_hard_negatives=False):
+                 negatives_root=None, min_valid_negatives=0):
+        # min_valid_negatives: keep only pairs with at least this many valid
+        # hard negatives (0 keeps all; evaluation uses NUM_NEGATIVE_SLOTS).
         self.qa_root = qa_root
         self.negatives_root = negatives_root
         self.chunks = list(chunks)
         self.include_negatives = negatives_root is not None
-        if require_hard_negatives and not self.include_negatives:
-            raise ValueError("require_hard_negatives needs negatives_root")
+        if not 0 <= min_valid_negatives <= NUM_NEGATIVE_SLOTS:
+            raise ValueError(f"min_valid_negatives must be in 0..{NUM_NEGATIVE_SLOTS}")
+        if min_valid_negatives > 0 and not self.include_negatives:
+            raise ValueError("min_valid_negatives needs negatives_root")
 
         # Per chunk: total rows and eligible row indices.
         # None means every row is eligible (avoids storing large index arrays).
@@ -184,9 +188,9 @@ class EmbeddingDataset:
                 is_excluded = pc.is_in(doc_ids, value_set=excluded_doc_ids)
                 eligible &= ~is_excluded.to_numpy(zero_copy_only=False)
 
-            if require_hard_negatives:
+            if min_valid_negatives > 0:
                 counts = np.load(chunk_stem(negatives_root, chunk) + "_ncnt.npy")
-                eligible &= counts > 0
+                eligible &= counts >= min_valid_negatives
 
             self.chunk_num_rows.append(num_rows)
             self.chunk_eligible_rows.append(None if eligible.all() else np.flatnonzero(eligible).astype(np.int32))
@@ -303,7 +307,8 @@ def build_split(split, stage, qa_root, negatives_root=None,
     # split: "train", "validation" or "test".
     # stage: "pretraining" or "midtraining" (only affects the train split).
     # Validation and test always include hard negatives and keep only
-    # questions with at least one valid negative (specs/05-evaluation.md).
+    # questions with all 10 valid negatives, i.e. 11 candidates each, as
+    # in the original evaluation (specs/05-evaluation.md).
     validation_chunks = [tuple(c) for c in validation_chunks]
     test_chunks = [tuple(c) for c in test_chunks]
     held_out_chunks = set(validation_chunks) | set(test_chunks)
@@ -333,8 +338,8 @@ def build_split(split, stage, qa_root, negatives_root=None,
         raise ValueError(f"The {split} split needs negatives_root for evaluation candidates")
     if split == "validation":
         return EmbeddingDataset(qa_root, validation_chunks, test_doc_ids,
-                                negatives_root, require_hard_negatives=True)
+                                negatives_root, min_valid_negatives=NUM_NEGATIVE_SLOTS)
     if split == "test":
         return EmbeddingDataset(qa_root, test_chunks, None,
-                                negatives_root, require_hard_negatives=True)
+                                negatives_root, min_valid_negatives=NUM_NEGATIVE_SLOTS)
     raise ValueError(f"Unknown split: {split}")

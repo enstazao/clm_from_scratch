@@ -32,8 +32,8 @@ def doc_id_for(chunk_index, row):
 
 
 def negative_count_for(identifier):
-    # 0-3 valid negatives; every fourth pair has none.
-    return identifier % 4
+    # A mix of none, some (padded) and all 10 valid negatives.
+    return (0, 3, NUM_NEGATIVE_SLOTS, NUM_NEGATIVE_SLOTS)[identifier % 4]
 
 
 def _write_chunk(qa_root, negatives_root, chunk_index):

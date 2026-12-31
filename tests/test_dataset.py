@@ -95,12 +95,23 @@ def test_held_out_documents_are_excluded_from_training(synthetic_data):
     assert held_out_ids.isdisjoint(mid_ids)
 
     # The test split keeps the shared document; it only drops questions
-    # without valid negatives.
+    # without all 10 valid negatives.
     test = build_split("test", "pretraining", synthetic_data["qa_root"], synthetic_data["negatives_root"],
                        validation_chunks=VALIDATION_CHUNKS, test_chunks=TEST_CHUNKS)
     test_ids = [i for b in test.iter_batches(batch_size=4, shuffle=False) for i in batch_ids(b)]
-    expected = [row_id(3, r) for r in range(ROWS_PER_CHUNK) if negative_count_for(row_id(3, r)) > 0]
+    expected = [row_id(3, r) for r in range(ROWS_PER_CHUNK)
+                if negative_count_for(row_id(3, r)) == NUM_NEGATIVE_SLOTS]
     assert test_ids == expected
+
+
+def test_evaluation_splits_have_all_ten_negatives(synthetic_data):
+    # Every validation and test question has 11 candidates (1 gold + 10 negatives).
+    for split in ("validation", "test"):
+        dataset = build_split(split, "pretraining", synthetic_data["qa_root"], synthetic_data["negatives_root"],
+                              validation_chunks=VALIDATION_CHUNKS, test_chunks=TEST_CHUNKS)
+        assert dataset.num_samples > 0
+        for batch in dataset.iter_batches(batch_size=4, shuffle=False):
+            assert torch.all(batch["valid_negative_counts"] == NUM_NEGATIVE_SLOTS)
 
 
 def test_incomplete_final_batch_is_kept(synthetic_data):
