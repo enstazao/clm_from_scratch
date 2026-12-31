@@ -1,6 +1,7 @@
 import glob
 import os
 import re
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 import pyarrow as pa
@@ -71,6 +72,41 @@ def discover_chunks(root, suffixes):
     if missing:
         raise FileNotFoundError("Missing dataset files:\n" + "\n".join(missing))
     return sorted(chunks)
+
+
+READ_THREADS = 8  # parallel readers per file; ~8x faster on network storage
+
+
+def read_npy_parallel(path, num_threads=READ_THREADS):
+    # Read a .npy file fully into RAM, splitting the byte range across
+    # threads that each do one large sequential read. The header (shape,
+    # dtype, data offset) comes from a memory map, which reads no data.
+    header = np.load(path, mmap_mode="r")
+    if not header.flags.c_contiguous:
+        raise DatasetValidationError(f"{path}: expected a C-ordered array")
+    shape, dtype, offset = header.shape, header.dtype, header.offset
+    del header
+
+    array = np.empty(shape, dtype=dtype)
+    buffer = memoryview(array.reshape(-1).view(np.uint8))
+    total_bytes = buffer.nbytes
+    if total_bytes == 0:
+        return array
+    piece = -(-total_bytes // num_threads)
+
+    def read_piece(start):
+        view = buffer[start:min(start + piece, total_bytes)]
+        with open(path, "rb", buffering=0) as file:
+            file.seek(offset + start)
+            while view.nbytes:
+                count = file.readinto(view)
+                if not count:
+                    raise DatasetValidationError(f"{path}: file ended early")
+                view = view[count:]
+
+    with ThreadPoolExecutor(max_workers=num_threads) as pool:
+        list(pool.map(read_piece, range(0, total_bytes, piece)))
+    return array
 
 
 def read_metadata(path):
@@ -196,7 +232,6 @@ class EmbeddingDataset:
             self.chunk_eligible_rows.append(None if eligible.all() else np.flatnonzero(eligible).astype(np.int32))
 
         self.num_samples = sum(self._num_eligible(p) for p in range(len(self.chunks)))
-        self._open_chunk_cache = (None, None)
 
     def _num_eligible(self, position):
         rows = self.chunk_eligible_rows[position]
@@ -222,12 +257,8 @@ class EmbeddingDataset:
         # Ordering depends only on (seed, epoch): chunk order is shuffled,
         # then rows within each chunk. Batches may span chunk boundaries.
         self._check_batch_size(batch_size)
-        chunk_order = np.arange(len(self.chunks))
-        if shuffle:
-            np.random.default_rng([seed, epoch]).shuffle(chunk_order)
-
         segments, batch_fill = [], 0
-        for position in chunk_order:
+        for position in self._chunk_order(seed, epoch, shuffle):
             rows = self._eligible_rows(position)
             if shuffle:
                 rows = np.random.default_rng([seed, epoch, int(position)]).permutation(rows)
@@ -243,40 +274,69 @@ class EmbeddingDataset:
         if segments:
             yield segments
 
+    def _chunk_order(self, seed, epoch, shuffle):
+        # Chunk positions in reading order; shuffled per (seed, epoch).
+        chunk_order = np.arange(len(self.chunks))
+        if shuffle:
+            np.random.default_rng([seed, epoch]).shuffle(chunk_order)
+        return [int(position) for position in chunk_order]
+
     def iter_batches(self, batch_size, seed=42, epoch=0, shuffle=True, start_batch=0):
         # Yields batch dictionaries of CPU tensors; the trainer moves them to GPU.
-        for batch_index, segments in enumerate(self.plan_batches(batch_size, seed, epoch, shuffle)):
-            if batch_index >= start_batch:
-                yield self._load_batch(segments)
+        # Each chunk is read whole into RAM (parallel sequential reads, much
+        # faster than scattered row reads on network storage), and the next
+        # chunk is read in a background thread while the current one is used.
+        # The batch order is the same as plan_batches, so resuming is exact.
+        chunk_order = self._chunk_order(seed, epoch, shuffle)
+        order_index = {position: i for i, position in enumerate(chunk_order)}
+        with ThreadPoolExecutor(max_workers=1) as prefetcher:
+            loading = {}  # chunk position -> Future of its arrays
 
-    def _open_chunk(self, position):
-        # Memory-map one chunk; only the most recent chunk is kept open.
-        cached_position, cached_chunk = self._open_chunk_cache
-        if cached_position == position:
-            return cached_chunk
+            def request(order_position):
+                if order_position < len(chunk_order) and chunk_order[order_position] not in loading:
+                    position = chunk_order[order_position]
+                    loading[position] = prefetcher.submit(self._read_chunk, position)
 
+            for batch_index, segments in enumerate(self.plan_batches(batch_size, seed, epoch, shuffle)):
+                if batch_index < start_batch:
+                    continue  # planning only, nothing is read
+                positions = [position for position, _ in segments]
+                for position in positions:
+                    request(order_index[position])
+                request(order_index[positions[-1]] + 1)  # prefetch the next chunk
+
+                # Keep only the chunks of this batch and the prefetched one.
+                keep = set(positions)
+                next_order = order_index[positions[-1]] + 1
+                if next_order < len(chunk_order):
+                    keep.add(chunk_order[next_order])
+                for position in [p for p in loading if p not in keep]:
+                    del loading[position]
+
+                chunks = {position: loading[position].result() for position in set(positions)}
+                yield self._load_batch(segments, chunks)
+
+    def _read_chunk(self, position):
+        # Read one chunk's arrays fully into RAM (one chunk: ~1.6 GB of Q&A,
+        # plus ~8 GB of hard negatives in mid-training and evaluation).
         qa_stem = chunk_stem(self.qa_root, self.chunks[position])
-        opened = {
-            "states": np.load(qa_stem + "_q.npy", mmap_mode="r"),
-            "actions": np.load(qa_stem + "_a.npy", mmap_mode="r"),
+        arrays = {
+            "states": read_npy_parallel(qa_stem + "_q.npy"),
+            "actions": read_npy_parallel(qa_stem + "_a.npy"),
             "doc_ids": read_metadata(qa_stem + "_meta.parquet").column("doc_id").to_numpy(zero_copy_only=False),
         }
         if self.include_negatives:
             negative_stem = chunk_stem(self.negatives_root, self.chunks[position])
-            opened["hard_negatives"] = np.load(negative_stem + "_n.npy", mmap_mode="r")
-            opened["valid_negative_counts"] = np.load(negative_stem + "_ncnt.npy")
-        self._open_chunk_cache = (position, opened)
-        return opened
+            arrays["hard_negatives"] = read_npy_parallel(negative_stem + "_n.npy")
+            arrays["valid_negative_counts"] = np.load(negative_stem + "_ncnt.npy")
+        return arrays
 
-    def _load_segment(self, position, rows):
-        # Vectorized gather of the selected rows. Sorting the indices gives
-        # sequential disk reads; order inside a batch does not affect the loss.
-        opened = self._open_chunk(position)
-        rows = np.sort(rows)
-        return {key: np.asarray(array[rows]) for key, array in opened.items()}
-
-    def _load_batch(self, segments):
-        parts = [self._load_segment(position, rows) for position, rows in segments]
+    def _load_batch(self, segments, chunks):
+        # Vectorized gather of each segment's rows from the in-RAM chunks.
+        # Rows are sorted as before, so batches are identical to earlier runs
+        # (row order inside a batch does not change the loss).
+        parts = [{key: array[np.sort(rows)] for key, array in chunks[position].items()}
+                 for position, rows in segments]
         if len(parts) == 1:
             arrays = parts[0]
         else:

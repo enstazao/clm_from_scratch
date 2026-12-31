@@ -66,9 +66,11 @@
 
 ## 5. Data Loading
 
-- Open embedding arrays as NumPy memory-mapped arrays.
-- Read data in chunks; never load a full dataset
-  into RAM.
+- Validate chunks through NumPy memory maps (headers
+  only, no full reads).
+- Read one chunk at a time fully into RAM with parallel
+  sequential reads, and prefetch the next chunk in the
+  background; never hold more than a few chunks in RAM.
 - Configurable batch size.
 - Deterministic shuffling from a recorded seed.
 - Resumable downloads via the Hugging Face cache.

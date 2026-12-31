@@ -1,9 +1,10 @@
 # Unit tests for src/dataset.py on the synthetic dataset from conftest.py.
 
+import numpy as np
 import torch
 
 from conftest import ROWS_PER_CHUNK, SHARED_DOC, doc_id_for, negative_count_for, row_id
-from src.dataset import EMBEDDING_DIM, NUM_NEGATIVE_SLOTS, EmbeddingDataset, build_split
+from src.dataset import EMBEDDING_DIM, NUM_NEGATIVE_SLOTS, EmbeddingDataset, build_split, read_npy_parallel
 
 TRAIN_CHUNKS = [("shard_00", 0), ("shard_00", 1)]  # 12 pairs
 VALIDATION_CHUNKS = [("shard_00", 2)]
@@ -112,6 +113,28 @@ def test_evaluation_splits_have_all_ten_negatives(synthetic_data):
         assert dataset.num_samples > 0
         for batch in dataset.iter_batches(batch_size=4, shuffle=False):
             assert torch.all(batch["valid_negative_counts"] == NUM_NEGATIVE_SLOTS)
+
+
+def test_parallel_npy_reader_matches_numpy(tmp_path):
+    # Uneven sizes check the byte-range splitting across threads.
+    for shape, dtype in (((7, 13), np.float16), ((5, 3, 11), np.float16), ((9,), np.uint8), ((0, 4), np.float16)):
+        expected = np.random.default_rng(0).random(shape).astype(dtype) if 0 not in shape else np.zeros(shape, dtype)
+        path = str(tmp_path / f"array_{len(shape)}_{shape[0]}.npy")
+        np.save(path, expected)
+        for num_threads in (1, 3, 8):
+            assert np.array_equal(read_npy_parallel(path, num_threads), expected)
+
+
+def test_batches_match_plan_with_prefetching(synthetic_data):
+    # Batches from the prefetching reader follow plan_batches exactly,
+    # including batches that span two chunks and resumed iteration.
+    dataset = make_dataset(synthetic_data)
+    for start_batch in (0, 2):
+        planned = [sorted(i + 1 + ROWS_PER_CHUNK * position for position, rows in segments for i in rows)
+                   for segments in dataset.plan_batches(batch_size=5, seed=3, epoch=1)][start_batch:]
+        loaded = [sorted(batch_ids(b)) for b in dataset.iter_batches(batch_size=5, seed=3, epoch=1,
+                                                                    start_batch=start_batch)]
+        assert loaded == planned
 
 
 def test_incomplete_final_batch_is_kept(synthetic_data):
