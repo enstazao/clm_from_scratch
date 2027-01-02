@@ -11,6 +11,7 @@ The initial scope covers:
 - Hard-negative mid-training.
 - Held-out Q&A evaluation.
 - Checkpoint saving and Hugging Face publication.
+- DeepSWE best-of-4 verification (`specs/06-deepswe.md`).
 
 ## 2. Architecture
 
@@ -32,8 +33,8 @@ are defined in component specifications.
 
 ## 3. Data Sources
 
-- Reuse released embeddings for pre-training
-  and mid-training.
+- Reuse released embeddings for pre-training,
+  mid-training and DeepSWE.
 - Held-out document IDs are defined before
   pre-training and excluded from all training data,
   including mid-training hard negatives.
@@ -54,6 +55,14 @@ are defined in component specifications.
 - Evaluate with the same held-out Q&A protocol.
 - Save the mid-trained checkpoint.
 
+### Stage 3: DeepSWE Verification
+- Initialize from the mid-trained checkpoint.
+- Fine-tune both heads on released DeepSWE step
+  embeddings (official task split).
+- Evaluate best-of-4 on the 38 task-disjoint
+  held-out tasks.
+- Runs on a Mac (MPS or CPU); no GPU is needed.
+
 ## 5. Development Environment
 
 - Development rules follow CLAUDE.md.
@@ -69,6 +78,7 @@ are defined in component specifications.
 
 - Q&A top-1 accuracy (identical protocol for
   both training stages).
+- DeepSWE best-of-4 success rate (reference: 81.6%).
 - Training loss.
 - Inference latency.
 - Training duration and financial cost.
@@ -116,8 +126,6 @@ These are reference results, not guaranteed targets.
 ## 10. Future Work
 
 Out of scope for the initial development:
-- DeepSWE verification (best-of-4, task-disjoint),
-  reusing released candidate trajectories and embeddings.
 - Super Mario gameplay with expert trajectories,
   embedding new states and actions with frozen Qwen3-8B.
 - Agentic trajectory fine-tuning. The full original
