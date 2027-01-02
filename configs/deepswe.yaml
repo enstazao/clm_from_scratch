@@ -1,0 +1,40 @@
+# DeepSWE verification (specs/06-deepswe.md). Runs on a Mac (MPS or CPU).
+
+model:
+  input_dim: 4096
+  hidden_dim: 1536
+  output_dim: 512
+  num_hidden_layers: 1
+
+data:
+  train_dir: data/deepswe/train   # training pool (successful trajectories)
+  eval_dir: data/deepswe/eval     # Claude Opus 5 rollouts, 4 per task
+  heads_dir: data/deepswe/heads   # official task_split.json, heldout_tasks.json, best_head.pt
+  # Acceptance checks (spec section 9); a mismatch stops the run.
+  expected:
+    train_tasks: 59
+    validation_tasks: 7
+    heldout_tasks: 38
+    train_steps: 224745
+    validation_steps: 29822
+    heldout_rollouts: 151
+    heldout_passing_rollouts: 111
+
+training:
+  init_weights: hf://enstazao/clm_from_scratch/midtraining
+  output_dir: runs/deepswe
+  batch_size: 512
+  learning_rate: null          # null -> official rule, about 1.155e-3
+  weight_decay: 0.0
+  grad_clip_norm: 1.0
+  epochs: 20
+  patience: 5
+  min_improvement: 0.0001
+  warmup_fraction: 0.1
+  seed: 1234
+  max_validation_steps_per_task: 4096
+
+evaluation:
+  n: 4          # best-of-4
+  window: 12    # mean of the last 12 step scores
+  output: results/deepswe_bo4.json
