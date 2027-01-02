@@ -3,6 +3,8 @@
 Usage:
     python scripts/finetune_deepswe.py --config configs/deepswe.yaml
     python scripts/finetune_deepswe.py --config configs/deepswe.yaml --seed 42 --output-dir runs/deepswe_seed42
+    python scripts/finetune_deepswe.py --config configs/deepswe.yaml --init-weights CLM_v0.1-8B.pt \
+        --output-dir runs/deepswe_official_init
 
 Trains on the 59 official training tasks, selects the epoch by within-task
 top-1 on the 7 validation tasks, and never loads the 38 held-out tasks.
@@ -27,6 +29,8 @@ def main():
     parser.add_argument("--config", required=True)
     parser.add_argument("--seed", type=int, default=None, help="override training.seed")
     parser.add_argument("--output-dir", default=None, help="override training.output_dir")
+    parser.add_argument("--init-weights", default=None,
+                        help="override training.init_weights (.pt, .safetensors or hf://repo/folder)")
     parser.add_argument("--device", default=None, help="cpu, mps or cuda (default: best available)")
     args = parser.parse_args()
 
@@ -36,6 +40,8 @@ def main():
         training["seed"] = args.seed
     if args.output_dir is not None:
         training["output_dir"] = args.output_dir
+    if args.init_weights is not None:
+        training["init_weights"] = args.init_weights
     finetune_config = FinetuneConfig(**training)
     device = torch.device(args.device) if args.device else select_device()
 

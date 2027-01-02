@@ -38,16 +38,21 @@ python scripts/train.py --config configs/pretrain.yaml
 python scripts/train.py --config configs/midtrain.yaml
 python scripts/evaluate.py --config configs/midtrain.yaml \
     --checkpoint runs/midtraining/checkpoints/best.pt --output results/midtraining_test.json
+
+# DeepSWE (about 7 GB of released embeddings; runs on a Mac, no GPU)
+python scripts/download_deepswe.py
+python scripts/finetune_deepswe.py --config configs/deepswe.yaml
+python scripts/evaluate_deepswe.py --config configs/deepswe.yaml
 ```
 
 ## Layout
 
 | Path | Contents |
 |------|----------|
-| `specs/` | Specifications (system, data, model, training, evaluation) |
-| `src/` | Model, losses, dataset, trainer, evaluation |
+| `specs/` | Specifications (system, data, model, training, evaluation, DeepSWE) |
+| `src/` | Model, losses, dataset, trainer, evaluation, DeepSWE |
 | `scripts/` | Download, training and evaluation entry points |
-| `configs/` | Pre-training and mid-training YAML |
+| `configs/` | Pre-training, mid-training and DeepSWE YAML |
 | `tests/` | Unit tests with synthetic data |
 
 ## Results
@@ -69,6 +74,17 @@ Limitations:
 - The public hard-negative release has 26.7M of the original 30M negatives. This is the most likely cause of the 1.2-point gap after mid-training.
 - The held-out questions are our own split, not the original paper's set of about 100K questions.
 - Single run, seed 42.
+
+### DeepSWE verification
+
+Best-of-4 on the 38 task-disjoint held-out DeepSWE tasks (official split). CLM scores each agent step, averages the last 12 step scores of each trajectory, and picks the top one. Fine-tuning uses the same recipe from two starting points, with 3 seeds each (1234, 42, 7).
+
+| Starting weights | No fine-tuning | Fine-tuned (3 seeds) | Mean |
+|---|---|---|---|
+| Our mid-trained CLM | 73.7% (28/38) | 30 / 29 / 29 of 38 | 77.2% |
+| Official CLM-v0.1-8B | 71.1% (27/38) | 31 / 31 / 32 of 38 | 82.5% |
+
+For reference: random pick 73.7%, the official released DeepSWE head 81.6% (31/38; our evaluator reproduces it exactly), and the oracle 89.5%. Only 13 tasks have mixed outcomes, so one task is 2.6 points. From the official weights, our recipe matches the official result, so the remaining gap comes from our weaker mid-trained starting point. Each fine-tuning run takes about 4 minutes on an Apple M3.
 
 ## References
 
